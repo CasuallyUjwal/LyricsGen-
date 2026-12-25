@@ -55,6 +55,7 @@ export default function Studio() {
       <h2>Composition</h2>
       <div className="grid">{select('structure','Structure')}<label>Lines<input type="number" min="4" max="80" value={f.lines} onChange={e => set('lines', Number(e.target.value))} /></label></div>
       <details><summary>Advanced settings</summary><div className="grid">{select('tone','Tone')}{select('flow','Rhythm and flow')}{select('script','Script')}</div></details>
+      <p className="muted"><strong>Before you generate:</strong> Don’t enter personal or private information. Your text is sent to Google’s AI and, on its free tier, may be used to improve Google’s products. Everyone shares a limited quota, so generation may sometimes be unavailable. Up to 5 requests a minute are allowed.</p>
       <button className="btn primary" disabled={busy}>{busy ? 'Writing…' : 'Generate lyrics'}</button>
     </form>
     <section aria-label="Lyrics editor">
