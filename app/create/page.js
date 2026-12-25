@@ -1,23 +1,75 @@
-import Link from 'next/link';
-export const metadata = { alternates: { canonical: '/' } };
+'use client';
+import { useState } from 'react';
+import { LANGS, OPTIONS } from '../../lib/options';
 
-const steps = [['Describe your idea','A memory, a person, one line you can’t shake.'],['Choose your sound','Languages, genre, emotion, flow and length.'],['Shape the draft','Edit any section, then copy or download it.']];
-const features = [['Write in your mix','Marathi, Hindi and English, alone or blended in all seven combinations.'],['Direct the music','Genre, emotion, tone and flow shape every request.'],['Set the length','Ask for 4 to 80 lines. The count is checked before you see it.'],['Keep the pen','Every section stays editable after it arrives.']];
-const mixes = [['Marathi + Hindi','पावसात थांबलो, तेरा इंतज़ार था'],['Hindi + English','रात की last local में तेरा नाम'],['Marathi + English','मनात अजून तीच old melody'],['All three','स्वप्न मेरा, मनात माझ्या, still alive']];
+const start = { subject:'', languages:['Hindi'], dominant:'balanced', lines:16, notes:'',
+  ...Object.fromEntries(Object.entries(OPTIONS).map(([k,v]) => [k, v[0]])) };
+const asText = d => `${d.title}\n\n${d.sections.map(s => `[${s.label}]\n${s.text}`).join('\n\n')}`;
 
-export default function Home() {
-  return (<main>
-    <section className="hero">
-      <div><h1>Turn your emotions into lyrics.</h1>
-        <p>From a fleeting thought to a complete song. Create original lyrics in Marathi, Hindi and English, shaped around your sound.</p>
-        <div className="actions"><Link className="btn primary" href="/create">Start writing</Link><Link className="btn" href="#features">Explore features</Link></div></div>
-      <figure><figcaption>Preview with example content</figcaption>
-        <p className="muted">Hindi, English · Indie · Nostalgic</p><p className="muted">Topic: the last train after a first gig</p>
-        <b>Chorus</b><p className="verse">आख़िरी local, खिड़की पे शहर<br />My hands still shaking from the stage<br />जो गाया था, वो साथ चला<br />One more stop before I change</p></figure>
+export default function Studio() {
+  const [f, setF] = useState(start);
+  const [draft, setDraft] = useState(null);
+  const [previous, setPrevious] = useState(null);
+  const [history, setHistory] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  const set = (k, v) => setF(p => ({ ...p, [k]: v }));
+  const toggle = l => set('languages', f.languages.includes(l) ? f.languages.filter(x => x !== l) : [...f.languages, l]);
+
+  async function generate(e) {
+    e?.preventDefault();
+    if (busy) return;
+    if (!f.subject.trim() || !f.languages.length) return setMsg('Add a subject and pick at least one language.');
+    setBusy(true); setMsg('Writing your draft…');
+    try {
+      const r = await fetch('/api/generate', { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({ ...f, avoid: history }) });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error);
+      if (draft) setPrevious(draft);
+      setDraft({ title: d.title, used: f, sections: d.sections.map(s => ({ label: s.label, text: s.lines.join('\n') })) });
+      setHistory(h => [...d.sections.map(s => s.lines[0]), ...h].slice(0, 12));
+      setMsg('Draft ready.');
+    } catch (err) { setMsg(err.message || 'Generation failed.'); }
+    finally { setBusy(false); }
+  }
+  const select = (k, label) => (<label key={k}>{label}
+    <select value={f[k]} onChange={e => set(k, e.target.value)}>{OPTIONS[k].map(o => <option key={o}>{o}</option>)}</select></label>);
+  const edit = (i, text) => setDraft(d => ({ ...d, sections: d.sections.map((s, n) => n === i ? { ...s, text } : s) }));
+  const copy = () => navigator.clipboard.writeText(asText(draft)).then(() => setMsg('Copied.'), () => setMsg('Could not copy.'));
+  const download = () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([asText(draft)], { type:'text/plain' }));
+    a.download = 'lyrics.txt'; a.click(); URL.revokeObjectURL(a.href);
+  };
+
+  return (<main className="studio">
+    <form onSubmit={generate}>
+      <h2>Song concept</h2>
+      <label>What is the song about?<textarea rows="3" maxLength="300" value={f.subject} onChange={e => set('subject', e.target.value)} placeholder="The last local train home after a first gig" /></label>
+      <label>Creative instructions<textarea rows="2" maxLength="600" value={f.notes} onChange={e => set('notes', e.target.value)} placeholder="First person, clean, mention the rain" /></label>
+      <h2>Languages</h2>
+      <div className="segments" role="group" aria-label="Languages">{LANGS.map(l => <button type="button" key={l} aria-pressed={f.languages.includes(l)} onClick={() => toggle(l)}>{l}</button>)}</div>
+      {f.languages.length > 1 && <label>Lead language<select value={f.dominant} onChange={e => set('dominant', e.target.value)}><option value="balanced">Balanced</option>{f.languages.map(l => <option key={l}>{l}</option>)}</select></label>}
+      <h2>Musical direction</h2>
+      <div className="grid">{select('genre','Genre')}{select('emotion','Emotion')}</div>
+      <h2>Composition</h2>
+      <div className="grid">{select('structure','Structure')}<label>Lines<input type="number" min="4" max="80" value={f.lines} onChange={e => set('lines', Number(e.target.value))} /></label></div>
+      <details><summary>Advanced settings</summary><div className="grid">{select('tone','Tone')}{select('flow','Rhythm and flow')}{select('script','Script')}</div></details>
+      <button className="btn primary" disabled={busy}>{busy ? 'Writing…' : 'Generate lyrics'}</button>
+    </form>
+    <section aria-label="Lyrics editor">
+      <div className="actions">
+        {draft && <><button onClick={generate} disabled={busy}>Regenerate</button><button onClick={copy}>Copy</button><button onClick={download}>Download TXT</button>
+          <button onClick={() => { setPrevious(draft); setDraft(null); setF(start); setMsg(''); }}>New song</button></>}
+        {previous && <button onClick={() => { setDraft(previous); setPrevious(draft); }}>Previous draft</button>}
+      </div>
+      <p role="status" className="muted">{msg}</p>
+      {draft ? <article>
+        <input className="title" aria-label="Song title" value={draft.title} onChange={e => setDraft({ ...draft, title: e.target.value })} />
+        {draft.sections.map((s, i) => <label key={i} className="part">{s.label}
+          <textarea className="verse" rows={s.text.split('\n').length + 1} value={s.text} onChange={e => edit(i, e.target.value)} /></label>)}
+        <details><summary>Song details</summary><p className="muted">{[draft.used.languages.join(' + '), draft.used.genre, draft.used.emotion, draft.used.tone, draft.used.flow, draft.used.structure, `${draft.used.lines} lines requested`].join(' · ')}</p><p>{draft.used.subject}</p></details>
+      </article> : <p className="empty">A blank page, for now. Describe your idea and your draft appears here.</p>}
     </section>
-    <section id="how"><h2>How it works</h2><ol>{steps.map(([t,d]) => <li key={t}><h3>{t}</h3><p>{d}</p></li>)}</ol></section>
-    <section id="features"><h2>Made for songwriters</h2><dl>{features.map(([t,d]) => <div key={t}><dt>{t}</dt><dd>{d}</dd></div>)}</dl></section>
-    <section><h2>Languages that meet mid-line</h2><p className="muted">Illustrative lines</p><dl>{mixes.map(([t,d]) => <div key={t}><dt>{t}</dt><dd className="verse">{d}</dd></div>)}</dl></section>
-    <section className="closing"><h2>Your next song starts with an idea.</h2><Link className="btn primary" href="/create">Create your first lyrics</Link></section>
   </main>);
 }
