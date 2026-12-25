@@ -1,4 +1,5 @@
 import { LANGS, OPTIONS } from '../../../lib/options';
+import { generateText, isConfigured } from '../../../lib/ai';
 export const maxDuration = 60;
 const hits = new Map(); // per-instance only; replace with a Supabase-backed limit
 
@@ -6,21 +7,13 @@ const fail = (error, status) => Response.json({ error }, { status });
 const text = (v, n) => String(v ?? '').trim().slice(0, n);
 
 async function ask(prompt) {
-  const r = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-api-key': process.env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' },
-    body: JSON.stringify({ model: process.env.AI_MODEL || 'claude-sonnet-5-6', max_tokens: 4000, messages: [{ role: 'user', content: prompt }] }),
-    signal: AbortSignal.timeout(28000),
-  });
-  if (!r.ok) throw new Error('provider ' + r.status);
-  const data = await r.json();
-  const out = data.content.map(c => c.text || '').join('');
+  const out = await generateText(prompt);
   return JSON.parse(out.slice(out.indexOf('{'), out.lastIndexOf('}') + 1));
 }
 const count = s => s?.sections?.reduce((n, x) => n + x.lines.filter(l => l.trim()).length, 0) ?? 0;
 
 export async function POST(req) {
-  if (!process.env.ANTHROPIC_API_KEY) return fail('The AI key is not set on the server.', 503);
+  if (!isConfigured()) return fail('No AI provider is configured on the server.', 503);
   const ip = req.headers.get('x-forwarded-for') || 'local';
   const recent = (hits.get(ip) || []).filter(t => Date.now() - t < 60000);
   if (recent.length >= 5) return fail('Too many requests. Try again in a minute.', 429);
@@ -55,6 +48,7 @@ Reply with JSON only: {"title":"","sections":[{"label":"Verse 1","lines":[""]}]}
     return Response.json(song);
   } catch (e) {
     console.error(e.message);
+    if (e.status === 429) return fail('The AI provider limit is reached. Try again later.', 429);
     return fail('Generation failed. Please try again.', 502);
   }
 }
