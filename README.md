@@ -6,3 +6,5 @@
 
 Done: form, server generation, line-count check, editor, copy, TXT download.
 Pending: accounts, saved library, history in Supabase, persistent rate limit, social image, remaining advanced controls.
+
+VIBECODED WEBSITE ALL AI !!!!!!!!!
